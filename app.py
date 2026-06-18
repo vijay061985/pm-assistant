@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 
-from src.ingest_excel import load_excel
+from pm_assistant.src.ingest_excel import load_excel
 from src.analyze_tickets import analyze_tickets
 from src.charts import generate_charts
 from src.generate_summary import generate_morning_summary
