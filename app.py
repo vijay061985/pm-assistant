@@ -1,78 +1,116 @@
 import streamlit as st
 import pandas as pd
 
-from src.ingest_excel import load_ticket_data
+from src.ingest_excel import load_excel
 from src.analyze_tickets import analyze_tickets
+from src.charts import generate_charts
 from src.generate_summary import generate_morning_summary
 from src.ai_insights import generate_ai_insights
-from src.charts import (
-    chart_by_status,
-    chart_by_priority,
-    chart_ticket_aging,
-    chart_last_24h,
+
+st.set_page_config(page_title="PM Assistant", layout="wide")
+
+st.title("📊 AI‑Powered PM Assistant")
+st.write("Upload your ticket data and generate insights, summaries, and charts.")
+
+# -----------------------------
+# Sidebar: Upload
+# -----------------------------
+st.sidebar.header("Upload Ticket Data")
+
+uploaded_file = st.sidebar.file_uploader(
+    "Upload your Excel file",
+    type=["xlsx"]
 )
 
-st.set_page_config(page_title="AI PM Assistant", layout="wide")
-
-st.title("📊 AI PM Assistant")
-st.write("Upload your ticket Excel file, view analytics, generate summaries, and get AI-driven insights.")
-
-uploaded_file = st.file_uploader("Upload tickets Excel file", type=["xlsx"])
-
+# -----------------------------
+# Main App Logic
+# -----------------------------
 if uploaded_file:
-    # Show raw data
-    raw_df = pd.read_excel(uploaded_file)
-    st.subheader("Raw Ticket Data")
-    st.dataframe(raw_df, use_container_width=True)
+    df = load_excel(uploaded_file)
 
-    # Process using ingestion logic
-    df = load_ticket_data(uploaded_file)
+    st.subheader("Uploaded Data Preview")
+    st.dataframe(df.head())
 
-    # Run analysis
-    last_24h, critical, stale = analyze_tickets(df)
+    # -----------------------------
+    # Filters
+    # -----------------------------
+    st.sidebar.header("Filters")
 
-    st.subheader("Tickets Updated in Last 24 Hours")
-    st.dataframe(last_24h, use_container_width=True)
+    # Priority filter
+    priority_options = ["All"] + sorted(df["Priority"].dropna().unique().tolist())
+    selected_priority = st.sidebar.multiselect("Priority", priority_options, default=["All"])
 
-    st.subheader("Critical Tickets")
-    st.dataframe(critical, use_container_width=True)
+    # Status filter
+    status_options = ["All"] + sorted(df["Status"].dropna().unique().tolist())
+    selected_status = st.sidebar.multiselect("Status", status_options, default=["All"])
 
-    st.subheader("Stale Tickets (>3 days no update)")
-    st.dataframe(stale, use_container_width=True)
+    # Assignee filter
+    assignee_options = ["All"] + sorted(df["Assignee"].dropna().unique().tolist())
+    selected_assignee = st.sidebar.multiselect("Assignee", assignee_options, default=["All"])
 
-    # Charts dashboard
-    st.subheader("📈 Ticket Analytics Dashboard")
+    # Date range filter
+    df["Updated"] = pd.to_datetime(df["Updated"])
+    min_date = df["Updated"].min()
+    max_date = df["Updated"].max()
+    date_range = st.sidebar.date_input("Updated Date Range", [min_date, max_date])
 
-    col1, col2 = st.columns(2)
+    # -----------------------------
+    # Apply Filters
+    # -----------------------------
+    filtered_df = df.copy()
 
-    with col1:
-        st.plotly_chart(chart_by_status(df), use_container_width=True)
+    if "All" not in selected_priority:
+        filtered_df = filtered_df[filtered_df["Priority"].isin(selected_priority)]
 
-    with col2:
-        st.plotly_chart(chart_by_priority(df), use_container_width=True)
+    if "All" not in selected_status:
+        filtered_df = filtered_df[filtered_df["Status"].isin(selected_status)]
 
-    st.plotly_chart(chart_ticket_aging(df), use_container_width=True)
+    if "All" not in selected_assignee:
+        filtered_df = filtered_df[filtered_df["Assignee"].isin(selected_assignee)]
 
-    if not last_24h.empty:
-        st.plotly_chart(chart_last_24h(last_24h), use_container_width=True)
+    start_date, end_date = date_range
+    filtered_df = filtered_df[
+        (filtered_df["Updated"] >= pd.to_datetime(start_date)) &
+        (filtered_df["Updated"] <= pd.to_datetime(end_date))
+    ]
 
-    # Morning summary email
-    st.subheader("📧 Morning Summary Email")
+    # -----------------------------
+    # Analysis
+    # -----------------------------
+    st.subheader("📌 Filtered Ticket Data")
+    st.dataframe(filtered_df)
 
-    if st.button("Generate Morning Summary Email"):
+    last_24h, critical, stale = analyze_tickets(filtered_df)
+
+    # -----------------------------
+    # Charts
+    # -----------------------------
+    st.subheader("📈 Charts")
+    charts = generate_charts(filtered_df)
+    for chart in charts:
+        st.plotly_chart(chart, use_container_width=True)
+
+    # -----------------------------
+    # Morning Summary
+    # -----------------------------
+    st.subheader("📝 Morning Summary Email")
+
+    if st.button("Generate Morning Summary"):
         with st.spinner("Generating summary..."):
             summary = generate_morning_summary(last_24h, critical, stale)
+        st.success("Summary generated!")
+        st.write(summary)
 
-        st.text_area("Email Content", summary, height=320)
-
+    # -----------------------------
     # AI Insights
+    # -----------------------------
     st.subheader("🤖 AI Insights")
 
     if st.button("Generate AI Insights"):
-        with st.spinner("Analyzing tickets and generating insights..."):
-            insights = generate_ai_insights(df, last_24h, critical, stale)
-
-        st.text_area("AI‑Generated Insights", insights, height=350)
+        with st.spinner("Analyzing with AI..."):
+            insights = generate_ai_insights(filtered_df)
+        st.success("AI insights generated!")
+        st.write(insights)
 
 else:
-    st.info("Please upload an Excel file to get started.")
+    st.info("Please upload an Excel file to begin.")
